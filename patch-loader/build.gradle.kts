@@ -73,7 +73,32 @@ androidComponents.onVariants { variant ->
         from(dexDirProvider)
         rename("classes.dex", "loader.bin")
         into(assetsDir)
-    }
+        val mergeJ$Task = tasks.register("mergeJ$variantCapped") {
+            dependsOn(copyDexTask)
+            val tmpDir = layout.buildDirectory.dir("tmp/lspatchMerged$variantCapped").get().asFile
+            doLast {
+                tmpDir.deleteRecursively()
+                tmpDir.mkdirs()
+                val loaderBin = File(assetsDir, "loader.bin")
+                if (!loaderBin.exists()) error("Not found loader.bin")
+                val jDex = rootProject.layout.projectDirectory.file("libs/j\$.dex").asFile
+                if (!jDex.exists()) return@doLast
+
+                val d8 = File(System.getenv("ANDROID_HOME"), "build-tools").listFiles()?.sortedByDescending { it.name }?.firstOrNull()?.resolve("d8") ?: error("Not found d8")
+                val proc = ProcessBuilder(d8.absolutePath, "--merge", "--release", "--min-api", "24", "--output", tmpDir.absolutePath).apply {
+                    command().add(loaderBin.absolutePath)
+                    command().add(jDex.absolutePath)
+                }.redirectErrorStream(true).start()
+
+                proc.inputStream.bufferedReader().forEachLine { println(it) }
+                if (proc.waitFor() != 0) error("d8 failed merge")
+                val mergedClasses = File(tmpDir, "classes.dex")
+                if (!mergedClasses.exists()) error("d8 not create classes.dex")
+                loaderBin.delete()
+                mergedClasses.copyTo(loaderBin, overwrite = true)
+            }
+        }
+    }    
 
     val copySoTask = tasks.register<Copy>("copySo$variantCapped") {
         dependsOn("assemble$variantCapped")
@@ -95,7 +120,7 @@ androidComponents.onVariants { variant ->
 
     tasks.register("copy$variantCapped") {
         dependsOn(copySoTask)
-        dependsOn(copyDexTask)
+        dependsOn(mergeJ$Task)
 
         doLast {
             println("Dex and so files have been copied to $outDirLabel")
