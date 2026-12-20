@@ -7,7 +7,7 @@ plugins {
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     ndkVersion = "29.0.13846066"
     defaultConfig {
-        multiDexEnabled = false
+        multiDexEnabled = true
 
         externalNativeBuild {
             cmake {
