@@ -6,7 +6,7 @@ plugins {
 
 extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     defaultConfig {
-        multiDexEnabled = false
+        multiDexEnabled = true
     }
 
     buildTypes {
