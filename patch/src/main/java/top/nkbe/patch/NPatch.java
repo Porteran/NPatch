@@ -142,7 +142,7 @@ public class NPatch {
     private boolean useManager = false;
 
     @Parameter(names = {"--injectdex"}, description = "[Advanced/Opt-in] Physically inject the loader DEX into the main DEX sequence for isolated process and sub-process loading. Only enable this workaround if your modules explicitly need to hook sub-processes.")
-    private boolean injectDex = false;
+    private boolean injectDex = true;
 
     @Parameter(names = {"-r", "--allowdown"}, description = "Allow downgrade installation by overriding versionCode to 1 (In most cases, the app can still get the correct versionCode)")
     private boolean overrideVersionCode = false;
@@ -826,7 +826,7 @@ public class NPatch {
             property.addUsesSdkAttribute(new AttributeItem(NodeValue.UsesSDK.TARGET_SDK_VERSION, overrideTargetSdkValue));
         }
 
-        if (minSdkVersion < 28) {
+        if (minSdkVersion > 28) {
             property.addUsesSdkAttribute(new AttributeItem(NodeValue.UsesSDK.MIN_SDK_VERSION, 28));
         }
         property.addApplicationAttribute(new AttributeItem(NodeValue.Application.DEBUGGABLE, debuggableFlag));
@@ -862,6 +862,13 @@ public class NPatch {
             addOrReplaceMetaData(property, "xposeddescription", "NPatch Embed LoadedModule");
             addOrReplaceMetaData(property, "xposedminversion", "93");
         }
+
+        List<AttributeItem> provider = new ArrayList<>();
+            provider.add(new AttributeItem(NodeValue.Application.NAME, "org.lsposed.lspatch.metaloader.NewContentProviderStub"));
+            provider.add(new AttributeItem(NodeValue.Application.Provider.AUTHORITIES, packageName + "NewContentProviderStub"));   
+            provider.add(new AttributeItem("exported", Boolean.FALSE));
+            property.addProvider(provider, PROXY_APP_COMPONENT_FACTORY);
+        applyManifestOverrides(property, packageName);
 
         addOrReplaceMetaData(property, "npatch", metadata);
 
