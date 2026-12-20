@@ -45,7 +45,7 @@ class LSPApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        ManagerIntegrity.verifyOnStartup(this)
+        // ManagerIntegrity.verifyOnStartup(this)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
