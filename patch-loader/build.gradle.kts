@@ -9,6 +9,10 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     defaultConfig {
         multiDexEnabled = true
 
+    compileOptions {
+         isCoreLibraryDesugaringEnabled = true
+    }
+        
         externalNativeBuild {
             cmake {
                 arguments += "-DCORE_ROOT=${File(rootDir.absolutePath, "core/native") }"
@@ -111,4 +115,5 @@ dependencies {
 
     implementation(libs.gson)
     testImplementation("junit:junit:4.13.2")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
