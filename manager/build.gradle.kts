@@ -55,6 +55,10 @@ android {
         buildConfigField("String", "MANAGER_SIGNATURE_SHA256_ALLOWLIST", "\"$managerSignatureAllowlist\"")
     }
 
+    compileOptions {
+        isCoreLibraryDesugaringEnabled = true
+    }
+    
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
@@ -197,5 +201,5 @@ dependencies {
     debugImplementation(npatch.androidx.compose.ui.tooling)
     debugImplementation(npatch.androidx.customview)
     debugImplementation(npatch.androidx.customview.poolingcontainer)
-
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 }
