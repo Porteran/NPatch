@@ -45,7 +45,7 @@ fun gitCommitCount(dir: File, vararg refs: String, fallback: Int): Int =
 val verCode = gitCommitCount(rootDir, "refs/remotes/origin/dev", "refs/heads/dev", "HEAD", fallback = 1).coerceAtLeast(1)
 val verName = "1.1.0"
 val apiCode = 102
-val androidMinSdkVersion = 28
+val androidMinSdkVersion = 24
 val androidTargetSdkVersion = 37
 val androidCompileSdkVersion = 37
 val androidCompileNdkVersion = "29.0.13846066"
@@ -277,6 +277,19 @@ subprojects {
     plugins.withId("org.jetbrains.kotlin.android") {
         extensions.configure<KotlinAndroidProjectExtension> {
             compilerOptions.jvmTarget = JvmTarget.fromTarget(androidTargetCompatibility.toString())
+        }
+    }
+    afterEvaluate {
+        if (
+            plugins.hasPlugin("com.android.application") ||
+            plugins.hasPlugin("com.android.library")
+        ) {
+            dependencies {
+                add(
+                    "coreLibraryDesugaring",
+                    "com.android.tools:desugar_jdk_libs_nio:2.1.5"
+                )
+            }
         }
     }
 }
