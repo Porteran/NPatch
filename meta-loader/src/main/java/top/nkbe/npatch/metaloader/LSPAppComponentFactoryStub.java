@@ -2,7 +2,6 @@ package top.nkbe.npatch.metaloader;
 
 import android.annotation.SuppressLint;
 import android.app.ActivityThread;
-import android.app.AppComponentFactory;
 import android.app.Application;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
@@ -45,7 +44,7 @@ import java.util.Objects;
  * the framework's default factory is a strictly better answer than a half-initialised NPatch.
  */
 @SuppressLint("UnsafeDynamicallyLoadedCode")
-public class LSPAppComponentFactoryStub extends AppComponentFactory {
+public class LSPAppComponentFactoryStub {
     private static final String TAG = "NPatch-MetaLoader";
     private static final String NATIVE_LIB_ASSET_PATH = "assets/npatch/libnpatch.so";
     private static final Map<String, String> ABI_BY_INSTRUCTION_SET = new HashMap<>(4);
