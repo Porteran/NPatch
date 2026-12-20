@@ -92,6 +92,224 @@ jobs:
       shell: bash
       run: rm -rf "$ANDROID_HOME/cmake"
 
+    - name: Patch Vector
+      shell: bash
+      run: |
+          FILE="core/build.gradle.kts"
+          if [ ! -f "$FILE" ]; then
+            echo "ERROR: Cannot find $FILE"
+            exit 1
+          fi
+          python3 - "$FILE" <<'PY'
+          import re
+          import sys
+          path = sys.argv[1]
+          with open(path, "r", encoding="utf-8") as f:
+              content = f.read()
+          pattern = r'(?m)^(\s*val\s+androidMinSdkVersion\s*=\s*)\d+(\s*(?://.*)?)$'
+          updated, count = re.subn(pattern, r'\g<1>24\g<2>', content)
+          if count != 1:
+              raise SystemExit(f"ERROR: Expected exactly one androidMinSdkVersion declaration, found {count}")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(updated)
+          print("Patched androidMinSdkVersion = 24")          
+          PY
+          grep -n 'androidMinSdkVersion' "$FILE"
+  
+    - name: Patch InMemoryDexClassLoader
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        for p in Path("core").rglob("*.cpp"):
+            s = p.read_text()
+            old = 'auto in_memory_cl_class = lsplant::JNI_FindClass(env, "dalvik/system/InMemoryDexClassLoader");'
+            new = 'auto in_memory_cl_class = (android_get_device_api_level() >= 26) ? lsplant::JNI_FindClass(env, "dalvik/system/InMemoryDexClassLoader") : lsplant::JNI_FindClass(env, "oldlib/dalvik/system/InMemoryDexClassLoader");'
+            old2 = 'static auto in_memory_classloader =\n        lsplant::JNI_NewGlobalRef(env, lsplant::JNI_FindClass(env, "dalvik/system/InMemoryDexClassLoader"));'
+            new2 = 'static auto in_memory_classloader =\n        lsplant::JNI_NewGlobalRef(env,\n            (android_get_device_api_level() >= 26)\n                ? lsplant::JNI_FindClass(env, "dalvik/system/InMemoryDexClassLoader")\n                : lsplant::JNI_FindClass(env, "oldlib/dalvik/system/InMemoryDexClassLoader"));'
+            changed = False
+            if old in s:
+                s = s.replace(old, new)
+                changed = True
+            if old2 in s:
+                s = s.replace(old2, new2)
+                changed = True
+            if changed and '#include <android/api-level.h>' not in s:
+                lines = s.splitlines(True)
+                out = []
+                inserted = False
+                for line in lines:
+                    out.append(line)
+                    if not inserted and line.startswith('#include '):
+                        out.append('#include <android/api-level.h>\n')
+                        inserted = True
+                if not inserted:
+                    out = ['#include <android/api-level.h>\n'] + lines
+                s = ''.join(out)
+            if changed:
+                p.write_text(s)
+                print("patched:", p)
+        PY
+
+    - name: Patch ByteBufferDexClassLoader
+      run: |
+          python3 - << 'EOF'
+          import glob
+          for stub_path in glob.glob("**/stubs/**/BaseDexClassLoader.java", recursive=True):
+              with open(stub_path, "r", encoding="utf-8") as f:
+                  stub_code = f.read()
+              if "File optimizedDirectory" not in stub_code:
+                  stub_ctor = (
+                      "    public BaseDexClassLoader(String dexPath, java.io.File optimizedDirectory, "
+                      "String librarySearchPath, ClassLoader parent) {\n"
+                      "        throw new RuntimeException(\"Stub!\");\n"
+                      "    }\n}"
+                  )
+                  stub_code = stub_code[:stub_code.rfind("}")] + stub_ctor
+                  with open(stub_path, "w", encoding="utf-8") as f:
+                      f.write(stub_code)
+                  print(f"Updated stub: {stub_path}")
+          new_java_code = """package hidden;
+
+          import android.os.Build;
+          import java.lang.reflect.Field;
+          import java.nio.ByteBuffer;
+          import dalvik.system.BaseDexClassLoader;
+
+          public class ByteBufferDexClassLoader extends BaseDexClassLoader {
+
+              public ByteBufferDexClassLoader(ByteBuffer[] dexFiles, ClassLoader parent) {
+                  super("", null, null, parent);
+                  try {
+                      BaseDexClassLoader delegate = (Build.VERSION.SDK_INT >= 26)
+                              ? new BaseDexClassLoader(dexFiles, parent)
+                              : (BaseDexClassLoader) Class.forName("oldlib.dalvik.system.BaseDexClassLoader", true, ByteBufferDexClassLoader.class.getClassLoader()).getConstructor(ByteBuffer[].class, ClassLoader.class)
+                               .newInstance(dexFiles, parent);
+                      Field pathListField = BaseDexClassLoader.class.getDeclaredField("pathList");
+                      pathListField.setAccessible(true);
+                      Object pathList = pathListField.get(delegate);
+                      Field contextField = pathList.getClass().getDeclaredField("definingContext");
+                      contextField.setAccessible(true);
+                      contextField.set(pathList, this);
+                      pathListField.set(this, pathList);
+                  } catch (Throwable e) {
+                      throw new RuntimeException("Failed to init ByteBufferDexClassLoader", e);
+                  }
+              }
+
+              public ByteBufferDexClassLoader(ByteBuffer[] dexFiles, String librarySearchPath, ClassLoader parent) {
+                  super(dexFiles, librarySearchPath, parent);
+              }
+          }
+          """
+          clean_code = "\n".join(line[10:] if line.startswith("          ") else line for line in new_java_code.splitlines()) + "\n"
+          targets = glob.glob("**/ByteBufferDexClassLoader.java", recursive=True)
+          assert targets, "Not found file ByteBufferDexClassLoader.java!"
+          for target in targets:
+              with open(target, "w", encoding="utf-8") as f:
+                  f.write(clean_code)
+              print(f"Patched successfully: {target}")
+          EOF
+
+    - name: Patch Executable
+      run: |
+          python3 -c "
+          import re, os, sys
+          changed = 0
+          for root, _, files in os.walk('.'):
+              if '.git' in root: continue
+              for fn in files:
+                  if not fn.endswith(('.cpp', '.cc', '.h', '.hpp')): continue
+                  p = os.path.join(root, fn)
+                  s = open(p, encoding='utf-8', errors='ignore').read()
+                  if 'java/lang/reflect/Executable' not in s: continue
+                  s = s.replace('java/lang/reflect/Executable', 'java/lang/reflect/Member')
+                  s = re.sub(r'\bExecutable\b', 'Member', s)
+                  open(p, 'w', encoding='utf-8').write(s)
+          for root, _, files in os.walk('.'):
+              if '.git' in root or 'core/external' in root: continue
+              for fn in files:
+                  if not fn.endswith(('.kt', '.java')): continue
+                  p = os.path.join(root, fn)
+                  s = open(p, encoding='utf-8', errors='ignore').read()
+                  o = s
+                  s = s.replace('java.lang.reflect.Executable', 'java.lang.reflect.Member')
+                  s = re.sub(r'\bExecutable\b', 'Member', s)
+                  s = re.sub(r'(\w+)\.parameterTypes', r'(\1 as java.lang.reflect.Method).parameterTypes', s)
+                  s = re.sub(r'(\w+)\.isAccessible = true', r'(\1 as java.lang.reflect.AccessibleObject).isAccessible = true', s)
+                  lines = s.split('\n')
+                  seen, out = set(), []
+                  for l in lines:
+                      if l.startswith('import ') and l in seen: continue
+                      if l.startswith('import '): seen.add(l)
+                      out.append(l)
+                  s = '\n'.join(out)
+                  if s != o:
+                      open(p, 'w', encoding='utf-8').write(s)
+                      changed += 1
+                      print(f'  patched: {p}')
+          print(f'done: {changed} files')
+          "
+
+    - name: Patch HiddenApiBridge
+      run: |
+          python3 -c "
+          import os
+          for root, _, files in os.walk('.'):
+              if '.git' in root or 'core/external' in root: continue
+              for fn in files:
+                  if not fn.endswith(('.kt', '.java')): continue
+                  p = os.path.join(root, fn)
+                  s = open(p, encoding='utf-8', errors='ignore').read()
+                  if 'Os_ioctlInt' not in s: continue
+                  s = s.replace('new Int32Ref(arg)', 'new MutableInt(arg)')
+                  if 'import java.lang.ref.Int32Ref' in s:
+                      s = s.replace('import java.lang.ref.Int32Ref', 'import java.lang.Integer')
+                  open(p, 'w', encoding='utf-8').write(s)
+                  print(f'  [IOCTL] {p}')
+          print('done')
+          "
+
+    - name: Patch VectorModuleClassLoader
+      run: |
+          python3 -c "
+          import os
+          for root, _, files in os.walk('.'):
+              if '.git' in root: continue
+              for fn in files:
+                  if fn != 'VectorModuleClassLoader.kt': continue
+                  p = os.path.join(root, fn)
+                  s = open(p, encoding='utf-8', errors='ignore').read()
+                  s = s.replace('.parallelStream()', '.stream()')
+                  open(p, 'w', encoding='utf-8').write(s)
+                  print(f'  {p}')
+          "
+
+    - name: Patch VectorStartup
+      run: |
+        python3 -c '
+        import os
+        target_file = None
+        for root, dirs, files in os.walk("."):
+            if "VectorStartup.kt" in files:
+                target_file = os.path.join(root, "VectorStartup.kt")
+                break
+        if not target_file:
+            print("VectorStartup.kt not found!")
+            exit(1)
+        print(f"Patching {target_file}...")
+        with open(target_file, "r", encoding="utf-8") as f:
+            content = f.read()
+        old_filter = '\''filter { it.name == "createOrUpdateClassLoaderLocked" }'\''
+        new_filter = '\''filter { it.name == (if (android.os.Build.VERSION.SDK_INT >= 26) "createOrUpdateClassLoaderLocked" else "getClassLoader") }'\''
+        if old_filter in content:
+            content = content.replace(old_filter, new_filter)
+            with open(target_file, "w", encoding="utf-8") as f:
+                f.write(content)
+            print("Successfully patched VectorStartup for Nougat!")
+        else:
+            print("Filter already patched or pattern mismatch.")
+        '
+
     - name: 授予 gradlew 執行權限
       run: chmod +x gradlew
 
