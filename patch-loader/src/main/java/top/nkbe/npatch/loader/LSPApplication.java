@@ -325,13 +325,25 @@ public class LSPApplication {
         }
 
         ClassLoader frameworkLoader = XposedBridge.class.getClassLoader();
-        if (frameworkLoader != null && frameworkLoader.getParent() != null) {
+        /* if (frameworkLoader != null && frameworkLoader.getParent() != null) {
             XposedBridge.dummyClassLoader = frameworkLoader.getParent();
-        }
+        } */
+        XposedHelpers.setObjectField(frameworkLoader, "parent", ClassLoader.getSystemClassLoader().getParent());
 
         Startup.initXposed(false, ActivityThread.currentProcessName(), context.getApplicationInfo().dataDir, service);
         Startup.bootstrapXposed(false);
 
+        // Sync mClassLoader, mApplication because I use ContentProvider
+        if (stubLoadedApk != null && appLoadedApk != null) {
+            ClassLoader originalCl = stubLoadedApk.getClassLoader();
+            if (originalCl != null) {
+                XposedHelpers.setObjectField(appLoadedApk, "mClassLoader", originalCl);
+            }
+            Object originalApp = XposedHelpers.getObjectField(stubLoadedApk, "mApplication");
+            if (originalApp != null) {
+                XposedHelpers.setObjectField(appLoadedApk, "mApplication", originalApp);
+            }
+        }
         // Track appLoadedApk so its modern + legacy package lifecycle is driven
         // exactly once when realizeLoadedApk() builds the class loader below.
         Startup.trackLoadedApk(appLoadedApk);
