@@ -12,3 +12,4 @@ public final class InMemoryDexClassLoader extends InMemoryDexLoaderCore {
     public InMemoryDexClassLoader(ByteBuffer[] dexBuffers, ClassLoader parent) {
         this(dexBuffers, null, parent, true);
     }
+}
