@@ -867,8 +867,7 @@ public class NPatch {
             provider.add(new AttributeItem(NodeValue.Application.NAME, "org.lsposed.lspatch.metaloader.NewContentProviderStub"));
             provider.add(new AttributeItem(NodeValue.Application.Provider.AUTHORITIES, packageName + "NewContentProviderStub"));   
             provider.add(new AttributeItem("exported", Boolean.FALSE));
-            property.addProvider(provider, PROXY_APP_COMPONENT_FACTORY);
-        applyManifestOverrides(property, packageName);
+            property.addProvider(provider, PROXY_APP_COMPONENT_FACTORY);        
 
         addOrReplaceMetaData(property, "npatch", metadata);
 
